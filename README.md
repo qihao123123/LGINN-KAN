@@ -5,7 +5,19 @@ Reference Python implementation for the manuscript:
 > **A log-kernel grey-informed KAN model for small-sample forecasting and its application**  
 > *Applied Mathematical Modelling*
 
-This repository provides all model, baseline, ablation, backbone-comparison, sensitivity, robustness, and diagnostic code used in the study, organized into modular subpackages. Processed series, split indices, selected configurations and per-seed forecasts for Tables 5, 8 and 9 are distributed separately in `Supplementary_Material.zip`. This code package contains no benchmark datasets.
+This repository provides all model, baseline, ablation, backbone-comparison, sensitivity, robustness, and diagnostic code used in the study, organized into modular subpackages. Processed series, split indices, selected configurations, and per-seed forecasts for Tables 5, 8, and 9 are distributed separately in `Supplementary_Material.zip`. This code repository contains no benchmark datasets.
+
+---
+
+## Manuscript–Code–Supplement Mapping
+
+| Manuscript Section / Table | Code Entry Point | Companion Data / Verification |
+| :--- | :--- | :--- |
+| Section 3 (Log-kernel memory, clamped B-spline KAN, RMS joint loss, two-stage protocol) | `core_model/lginn_kan.py`, `core_model/metrics_and_protocol.py` | Self-contained (`run_demo.py`) |
+| Tables 5, 8, and 9 (10 cross-domain, 2 meteorological, 5 provincial electricity series; 12 models) | `reproduce_tables.py`, `baseline_models/*.py` | `Supplementary_Material.zip` (`processed_series.csv`, `split_indices.csv`, `model_configurations.csv`, `per_seed_forecasts.csv`) |
+| Table 6 (Memory-operator, grey-constraint, and matched 144-parameter basis ablations) | `ablation_and_diagnostics/memory_and_basis_ablations.py` | Runnable via `run_demo.py` or custom CSV series |
+| Table 10 (Shared grey-branch neural backbones: KAN, MLP, ELM, GRU, LSTM, RBF) | `ablation_and_diagnostics/backbone_replacements.py` | Runnable via `run_demo.py` or custom CSV series |
+| Section 4.2.3 & Diagnostics (5x5 (alpha, beta) grid, xi & horizon sweeps, retention/noise robustness, 10^-3 & 10^3 unit rescaling, origin/calendar checks, LOCO) | `ablation_and_diagnostics/sensitivity_and_robustness.py` | Runnable via `run_demo.py` or custom CSV series |
 
 ---
 
@@ -121,3 +133,22 @@ print("Locked training-only hyperparameters:", result["locked_config"])
 print("Rolling one-step MAPE (%):", summary["rolling"]["MAPE_mean"])
 print("Fixed-origin multi-step MAPE (%):", summary["fixed_origin"]["MAPE_mean"])
 ```
+
+---
+
+## Citation
+
+If you use this code in your research, please cite:
+
+```bibtex
+@article{qi2026lginnkan,
+  title   = {A log-kernel grey-informed KAN model for small-sample forecasting and its application},
+  author  = {Qi, Hao and He, Fangli and Chen, Xiaochao and Zeng, Xiangyan and Jiang, Jianming},
+  journal = {Applied Mathematical Modelling},
+  year    = {2026}
+}
+```
+
+## License & Contact
+
+This repository is released under the MIT License (see `LICENSE`). For questions regarding the implementation or reproduction, please open an issue in this repository or contact the corresponding author listed in the article.
