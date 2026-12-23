@@ -18,6 +18,7 @@ import io
 import json
 import zipfile
 from pathlib import Path
+from xml.etree import ElementTree as ET
 import numpy as np
 
 from baseline_models.grey_baselines import (
@@ -58,34 +59,134 @@ ALL_MODELS: tuple[str, ...] = (
 STOCHASTIC_MODELS: frozenset[str] = frozenset(("LGINN-KAN", "KAN", "GINN", "MLP", "GreyRVFL"))
 
 
-def _read_supp_csv(supp_zip: Path | None, supp_dir: Path | None, stem: str) -> list[dict[str, str]]:
-    rel = f"csv_data/{stem}.csv"
+def _col_index(cell_ref: str) -> int:
+    idx = 0
+    for ch in cell_ref:
+        if ch.isalpha():
+            idx = idx * 26 + (ord(ch.upper()) - ord("A") + 1)
+        else:
+            break
+    return idx - 1
+
+
+def _parse_xlsx_bytes(raw: bytes) -> list[dict[str, str]]:
+    """Read the first worksheet of an .xlsx file using Python's standard library only."""
+    ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+    with zipfile.ZipFile(io.BytesIO(raw)) as wb_z:
+        shared: list[str] = []
+        if "xl/sharedStrings.xml" in wb_z.namelist():
+            sst = ET.fromstring(wb_z.read("xl/sharedStrings.xml"))
+            for si in sst.findall("s:si", ns):
+                shared.append("".join(si.itertext()))
+        sheet = ET.fromstring(wb_z.read("xl/worksheets/sheet1.xml"))
+        rows_raw: list[list[str]] = []
+        for row_el in sheet.findall(".//s:sheetData/s:row", ns):
+            vals: dict[int, str] = {}
+            max_c = -1
+            for c_el in row_el.findall("s:c", ns):
+                col = _col_index(c_el.attrib.get("r", ""))
+                ctype = c_el.attrib.get("t", "")
+                if ctype == "s":
+                    v_el = c_el.find("s:v", ns)
+                    text = shared[int(v_el.text)] if v_el is not None and v_el.text is not None else ""
+                elif ctype == "inlineStr":
+                    text = "".join(c_el.itertext())
+                else:
+                    v_el = c_el.find("s:v", ns)
+                    text = v_el.text if v_el is not None and v_el.text is not None else ""
+                vals[col] = text
+                if col > max_c:
+                    max_c = col
+            if max_c >= 0:
+                rows_raw.append([vals.get(i, "") for i in range(max_c + 1)])
+    if not rows_raw:
+        return []
+    headers = rows_raw[0]
+    return [{h: (r[i] if i < len(r) else "") for i, h in enumerate(headers)} for r in rows_raw[1:]]
+
+
+def _read_supp_table(
+    supp_zip: Path | None,
+    supp_dir: Path | None,
+    xlsx_name: str,
+    csv_stem: str,
+) -> list[dict[str, str]]:
+    csv_rel = f"csv_data/{csv_stem}.csv"
     if supp_zip is not None:
         with zipfile.ZipFile(supp_zip) as zf:
-            raw = zf.read(rel).decode("utf-8-sig")
-    elif supp_dir is not None:
-        raw = (supp_dir / rel).read_text(encoding="utf-8-sig")
-    else:
-        raise ValueError("Provide either --supp-zip or --supp-dir.")
-    return list(csv.DictReader(io.StringIO(raw)))
+            names = set(zf.namelist())
+            if xlsx_name in names:
+                return _parse_xlsx_bytes(zf.read(xlsx_name))
+            if csv_rel in names:
+                return list(csv.DictReader(io.StringIO(zf.read(csv_rel).decode("utf-8-sig"))))
+            raise FileNotFoundError(f"Neither {xlsx_name} nor {csv_rel} found in {supp_zip}")
+    if supp_dir is not None:
+        if (supp_dir / xlsx_name).is_file():
+            return _parse_xlsx_bytes((supp_dir / xlsx_name).read_bytes())
+        if (supp_dir / csv_rel).is_file():
+            return list(csv.DictReader(io.StringIO((supp_dir / csv_rel).read_text(encoding="utf-8-sig"))))
+        raise FileNotFoundError(f"Neither {xlsx_name} nor {csv_rel} found in {supp_dir}")
+    raise ValueError("Provide either --supp-zip or --supp-dir.")
+
+
+def _extract_cfg(model: str, row: dict[str, str]) -> dict:
+    if row.get("locked_config_json"):
+        return json.loads(row["locked_config_json"])
+    if model == "LGINN-KAN":
+        return {
+            "alpha": float(row["alpha"]),
+            "beta": float(row["beta"]),
+            "lr": float(row["lr"]),
+            "wd": float(row["wd"]),
+            "xi": float(row["xi"]),
+        }
+    if model in ("KAN", "MLP"):
+        return {"lr": float(row["lr"]), "wd": float(row["wd"])}
+    if model == "GINN":
+        return {"lr": float(row["lr"]), "epochs": int(float(row["Updates"])), "xi": float(row["xi"])}
+    if model == "GreyRVFL":
+        return {"width": int(float(row["Width"])), "ridge": float(row["Ridge"])}
+    if model == "FHGM":
+        return {"order": float(row["Order (q*)"])}
+    return {}
 
 
 def load_supplementary_records(supp_zip: Path | None, supp_dir: Path | None) -> tuple[dict, dict, dict, dict]:
     """Load processed series, split indices, locked configurations, and reference forecasts."""
-    series_rows = _read_supp_csv(supp_zip, supp_dir, "processed_series")
-    split_rows = {r["case_id"]: r for r in _read_supp_csv(supp_zip, supp_dir, "split_indices")}
-    cfg_rows = {(r["case_id"], r["model"]): r for r in _read_supp_csv(supp_zip, supp_dir, "model_configurations")}
-    forecast_rows = _read_supp_csv(supp_zip, supp_dir, "per_seed_forecasts")
+    series_rows = _read_supp_table(supp_zip, supp_dir, "Processed_Series.xlsx", "processed_series")
+    split_list = _read_supp_table(supp_zip, supp_dir, "Split_Indices.xlsx", "split_indices")
+    cfg_list = _read_supp_table(supp_zip, supp_dir, "Model_Configurations.xlsx", "model_configurations")
+    forecast_rows = _read_supp_table(supp_zip, supp_dir, "Per_Seed_Forecasts.xlsx", "per_seed_forecasts")
 
     by_case: dict[str, list[tuple[int, float]]] = {}
     for row in series_rows:
-        by_case.setdefault(row["case_id"], []).append((int(row["time_index_1based"]), float(row["value"])))
+        cid = row.get("Case") or row["case_id"]
+        idx = int(float(row.get("Index") or row["time_index_1based"]))
+        val = float(row.get("Value") or row["value"])
+        by_case.setdefault(cid, []).append((idx, val))
     series_map = {cid: np.asarray([v for _, v in sorted(vals)], dtype=float) for cid, vals in by_case.items()}
+
+    split_rows = {
+        (r.get("Case") or r["case_id"]): int(float(r.get("Train (n)") or r["n_train"]))
+        for r in split_list
+    }
+
+    cfg_rows = {}
+    for r in cfg_list:
+        cid = r.get("Case") or r["case_id"]
+        model = r.get("Model") or r["model"]
+        cfg_rows[(cid, model)] = _extract_cfg(model, r)
 
     ref_preds: dict[tuple[str, str, str, int], list[tuple[int, float]]] = {}
     for row in forecast_rows:
-        key = (row["case_id"], row["model"], row["protocol"], int(row["seed"]))
-        ref_preds.setdefault(key, []).append((int(row["step"]), float(row["forecast"])))
+        cid = row.get("Case") or row["case_id"]
+        model = row.get("Model") or row["model"]
+        raw_proto = (row.get("Protocol") or row["protocol"]).strip().lower()
+        proto = "rolling" if raw_proto.startswith("roll") else "fixed_origin"
+        sd = int(float(row.get("Seed") or row["seed"]))
+        step = int(float(row.get("Step") or row["step"]))
+        fc = float(row.get("Forecast") or row["forecast"])
+        ref_preds.setdefault((cid, model, proto, sd), []).append((step, fc))
     ref_map = {k: np.asarray([v for _, v in sorted(vals)], dtype=float) for k, vals in ref_preds.items()}
     return series_map, split_rows, cfg_rows, ref_map
 
@@ -168,8 +269,7 @@ def _select_config_from_scratch(model: str, train_series: np.ndarray) -> dict:
     """Re-run strictly training-only hyperparameter selection for the specified model."""
     if model == "LGINN-KAN":
         a_star, b_star = calibrate_stage_a_exponents(train_series)
-        cfg = select_stage_b_hyperparameters(train_series, a_star, b_star, val_seeds=VAL_SEEDS)
-        return {**cfg, "rho": 1.0}
+        return select_stage_b_hyperparameters(train_series, a_star, b_star, val_seeds=VAL_SEEDS)
     if model in ("KAN", "MLP"):
         bk = "kan" if model == "KAN" else "mlp"
         out = run_unconstrained_neural_baseline(train_series, len(train_series), bk, eval_seeds=(), val_seeds=VAL_SEEDS)
@@ -239,9 +339,9 @@ def main() -> None:
         if cid not in series_map:
             raise ValueError(f"Unknown case_id: {cid}")
         arr = series_map[cid]
-        n_train = int(split_rows[cid]["n_train"])
+        n_train = split_rows[cid]
         for model in target_models:
-            ref_cfg = json.loads(cfg_rows[(cid, model)]["locked_config_json"])
+            ref_cfg = cfg_rows[(cid, model)]
             if args.from_scratch:
                 cfg = _select_config_from_scratch(model, arr[:n_train])
                 check_keys = [k for k in cfg if k in ref_cfg]

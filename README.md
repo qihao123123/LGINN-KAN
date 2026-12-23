@@ -14,7 +14,7 @@ This repository provides all model, baseline, ablation, backbone-comparison, sen
 | Manuscript Section / Table | Code Entry Point | Companion Data / Verification |
 | :--- | :--- | :--- |
 | Section 3 (Log-kernel memory, clamped B-spline KAN, RMS joint loss, two-stage protocol) | `core_model/lginn_kan.py`, `core_model/metrics_and_protocol.py` | Self-contained (`run_demo.py`) |
-| Tables 5, 8, and 9 (10 cross-domain, 2 meteorological, 5 provincial electricity series; 12 models) | `reproduce_tables.py`, `baseline_models/*.py` | `Supplementary_Material.zip` (`processed_series.csv`, `split_indices.csv`, `model_configurations.csv`, `per_seed_forecasts.csv`) |
+| Tables 5, 8, and 9 (10 cross-domain, 2 meteorological, 5 provincial electricity series; 12 models) | `reproduce_tables.py`, `baseline_models/*.py` | `Supplementary_Material.zip` (`Processed_Series.xlsx`, `Split_Indices.xlsx`, `Model_Configurations.xlsx`, `Per_Seed_Forecasts.xlsx`) |
 | Table 6 (Memory-operator, grey-constraint, and matched 144-parameter basis ablations) | `ablation_and_diagnostics/memory_and_basis_ablations.py` | Runnable via `run_demo.py` or custom CSV series |
 | Table 10 (Shared grey-branch neural backbones: KAN, MLP, ELM, GRU, LSTM, RBF) | `ablation_and_diagnostics/backbone_replacements.py` | Runnable via `run_demo.py` or custom CSV series |
 | Section 4.2.3 & Diagnostics (5x5 (alpha, beta) grid, xi & horizon sweeps, retention/noise robustness, 10^-3 & 10^3 unit rescaling, origin/calendar checks, LOCO) | `ablation_and_diagnostics/sensitivity_and_robustness.py` | Runnable via `run_demo.py` or custom CSV series |
